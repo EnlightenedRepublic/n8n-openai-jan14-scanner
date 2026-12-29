@@ -1,0 +1,20 @@
+Republic Ops - License
+Product: Single-Instance OpenAI Model-Retirement Scanner (Free, v1.0)
+Publisher: Republic Ops
+
+1. GRANT
+You may use, run and modify the included n8n workflow, CLI and documentation for your own
+work and for client work you deliver as a service.
+
+2. RESTRICTIONS
+You may not resell this kit or republish it as a paid product. You may share the free
+download link.
+
+3. NO GUARANTEES
+Provided "AS IS", without warranty of any kind. Model shutdown dates come from OpenAI's
+public deprecations page and can change. Always confirm dates with the vendor before
+making changes for a client.
+
+4. THIRD-PARTY NAMES
+n8n and OpenAI are trademarks of their respective owners. Republic Ops is not affiliated
+with or endorsed by them; names are used only to describe compatibility.

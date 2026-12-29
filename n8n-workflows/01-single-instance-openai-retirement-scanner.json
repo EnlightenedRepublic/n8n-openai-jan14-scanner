@@ -1,0 +1,159 @@
+{
+  "name": "01 - Single-Instance OpenAI Model-Retirement Scanner",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 01 - Single-Instance OpenAI Model-Retirement Scanner\n**Read-only. Core nodes only. GET requests only.**\n\nFinds OpenAI models that shut down in 2027 (gpt-4o, gpt-4o-mini, gpt-4.1, gpt-4.1-mini on **Jan 14, 2027**, plus whisper-1 and others) inside the workflows of **one** n8n instance.\n\n1. Open **Config (Edit Fields)**.\n2. Set n8n_base_url (for this same instance use http://localhost:5678).\n3. Paste an n8n API key into n8n_api_key (Settings > n8n API). Clear it before exporting.\n4. Click **Execute workflow**.\n\nOutput: a summary row, then one row per finding.",
+        "width": 520,
+        "height": 420
+      },
+      "id": "ea10020e-0506-5f8e-89d4-1219aae97b41",
+      "name": "Sticky - Start Here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Safety\n- Only GET /api/v1/workflows and GET /api/v1/executions are called.\n- Redirects are never followed.\n- Metadata, link-local and reserved addresses are blocked. Private addresses need allow_private_hosts = true.\n- allowed_hosts can pin the scan to known host names.\n\n### Limits\n- Static scan: model IDs chosen at runtime are marked **dynamic - needs review**.\n- Set execution_sample (e.g. 25) to read recent executions and see runtime model IDs.",
+        "width": 520,
+        "height": 330,
+        "color": 4
+      },
+      "id": "9b9cc145-ac7c-594c-8d4f-3a21f832ea06",
+      "name": "Sticky - Safety",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        160
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "4cf68087-b40a-5272-8003-9d1779efb049",
+      "name": "Run Scan",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -400,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-1",
+              "name": "n8n_base_url",
+              "value": "http://localhost:5678",
+              "type": "string"
+            },
+            {
+              "id": "cfg-2",
+              "name": "n8n_api_key",
+              "value": "PASTE_N8N_API_KEY_HERE",
+              "type": "string"
+            },
+            {
+              "id": "cfg-3",
+              "name": "include_inactive",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "cfg-4",
+              "name": "execution_sample",
+              "value": 0,
+              "type": "number"
+            },
+            {
+              "id": "cfg-5",
+              "name": "page_size",
+              "value": 100,
+              "type": "number"
+            },
+            {
+              "id": "cfg-6",
+              "name": "max_pages",
+              "value": 20,
+              "type": "number"
+            },
+            {
+              "id": "cfg-7",
+              "name": "allow_private_hosts",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "cfg-8",
+              "name": "allowed_hosts",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "62b61d70-7a47-54b5-8409-861e90c2173e",
+      "name": "Config (Edit Fields)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -160,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// ---- URL safety: https only (http allowed for localhost), no credentials, no metadata/link-local,\n// private ranges only when allow_private_hosts is true. Redirects are never followed.\nfunction classifyIpv4(ip) {\n  const o = ip.split('.').map(Number);\n  if (o[0] === 127) return 'loopback';\n  if (o[0] === 169 && o[1] === 254) return 'blocked';\n  if (o[0] === 0) return 'blocked';\n  if (o[0] >= 224) return 'blocked';\n  if (o[0] === 10 || (o[0] === 172 && o[1] >= 16 && o[1] <= 31) || (o[0] === 192 && o[1] === 168) || (o[0] === 100 && o[1] >= 64 && o[1] <= 127)) return 'private';\n  return 'public';\n}\nfunction classifyHost(host) {\n  const h = host.replace(/^\\[|\\]$/g, '').toLowerCase();\n  if (/^\\d+\\.\\d+\\.\\d+\\.\\d+$/.test(h)) return classifyIpv4(h);\n  if (h.includes(':')) {\n    if (h === '::1') return 'loopback';\n    if (h === '::') return 'blocked';\n    const m = h.match(/^::ffff:(.+)$/);\n    if (m) {\n      if (/^\\d+\\.\\d+\\.\\d+\\.\\d+$/.test(m[1])) return classifyIpv4(m[1]);\n      const parts = m[1].split(':');\n      if (parts.length === 2) { const hi = parseInt(parts[0], 16), lo = parseInt(parts[1], 16); return classifyIpv4([hi >> 8, hi & 255, lo >> 8, lo & 255].join('.')); }\n    }\n    if (/^fe[89ab]/.test(h) || /^f[cd]/.test(h) || /^ff/.test(h)) return 'blocked';\n    return 'public';\n  }\n  if (h === 'localhost' || h.endsWith('.localhost')) return 'loopback';\n  if (/metadata/.test(h) || /\\.internal$/.test(h)) return 'blocked';\n  return 'name';\n}\nfunction validateBaseUrl(raw, allowPrivate, allowedHosts) {\n  const s = String(raw || '').trim();\n  if (!s) throw new Error('n8n_base_url is empty. Set it in the Config node.');\n  let u;\n  try { u = new URL(s); } catch (e) { throw new Error('n8n_base_url is not a valid URL.'); }\n  if (!['https:', 'http:'].includes(u.protocol)) throw new Error('n8n_base_url must start with https:// (or http:// for localhost).');\n  if (u.username || u.password) throw new Error('n8n_base_url must not contain a username or password.');\n  if (u.search || u.hash) throw new Error('n8n_base_url must not contain a query string or fragment.');\n  const host = u.hostname.replace(/^\\[|\\]$/g, '').toLowerCase();\n  const allowed = String(allowedHosts || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);\n  if (allowed.length && !allowed.includes(host)) throw new Error('Host ' + host + ' is not in allowed_hosts.');\n  const c = classifyHost(host);\n  if (c === 'blocked') throw new Error('Host ' + host + ' is blocked (metadata, link-local or reserved address).');\n  if (c === 'private' && !allowPrivate) throw new Error('Host ' + host + ' is private. Set allow_private_hosts to true only if this is your own internal n8n.');\n  if (u.protocol === 'http:' && !(c === 'loopback' || (c === 'private' && allowPrivate))) throw new Error('Plain http is only allowed for localhost (or private hosts with allow_private_hosts true).');\n  const prefix = u.pathname.replace(/\\/+$/, '');\n  return { origin: u.origin, apiRoot: u.origin + prefix + '/api/v1', host };\n}\n\n// ---- Dated OpenAI shutdown list. Source: https://platform.openai.com/docs/deprecations (checked 2026-12-27)\nconst RETIRING = [\n  ['tts-1', '2027-01-06', 'gpt-realtime-2.1-mini (Realtime API)'],\n  ['tts-1-hd', '2027-01-06', 'gpt-realtime-2.1-mini (Realtime API)'],\n  ['gpt-4o-mini-tts', '2027-01-06', 'gpt-realtime-2.1-mini (Realtime API)'],\n  ['gpt-4o', '2027-01-14', 'gpt-6-luna'],\n  ['gpt-4o-mini', '2027-01-14', 'gpt-6-luna'],\n  ['gpt-4.1', '2027-01-14', 'gpt-6-luna'],\n  ['gpt-4.1-mini', '2027-01-14', 'gpt-6-luna'],\n  ['gpt-realtime', '2027-01-20', 'gpt-realtime-2.1'],\n  ['gpt-4o-realtime', '2027-01-20', 'gpt-realtime-2.1'],\n  ['gpt-realtime-mini', '2027-01-20', 'gpt-realtime-2.1-mini'],\n  ['gpt-4o-mini-realtime', '2027-01-20', 'gpt-realtime-2.1-mini'],\n  ['gpt-audio', '2027-01-20', 'gpt-audio-1.5'],\n  ['gpt-4o-audio', '2027-01-20', 'gpt-audio-1.5'],\n  ['gpt-audio-mini', '2027-01-20', 'gpt-audio-1.5'],\n  ['gpt-4o-mini-audio', '2027-01-20', 'gpt-audio-1.5'],\n  ['whisper-1', '2027-02-26', 'gpt-live-transcribe or gpt-transcribe'],\n  ['gpt-4o-transcribe', '2027-02-26', 'gpt-live-transcribe or gpt-transcribe'],\n  ['gpt-4o-mini-transcribe', '2027-02-26', 'gpt-live-transcribe or gpt-transcribe'],\n  ['gpt-5.1', '2027-04-01', 'gpt-6.2-sol'],\n  ['gpt-5', '2026-12-11', 'gpt-6.2-sol'],\n  ['gpt-5-mini', '2026-12-11', 'gpt-6.1-terra'],\n  ['o3', '2026-12-11', 'gpt-6.2-sol'],\n];\nfunction normalizeModel(raw) {\n  let s = String(raw == null ? '' : raw).trim().toLowerCase().replace(/^openai\\//, '').replace(/^ft:/, '');\n  if (s.includes(':')) s = s.split(':')[0];\n  return s;\n}\nfunction modelCandidates(id) {\n  const out = [id];\n  const d = id.match(/^(.*)-(\\d{4}-\\d{2}-\\d{2})$/);\n  if (d) out.push(d[1]);\n  for (const c of out.slice()) if (c.endsWith('-preview') && c.length > 8) out.push(c.slice(0, -8));\n  return out;\n}\nfunction lookupModel(raw) {\n  const id = normalizeModel(raw);\n  if (!id) return null;\n  const cands = modelCandidates(id);\n  for (const [mid, shutdown, replacement] of RETIRING) if (cands.includes(mid)) return { id: mid, shutdown, replacement };\n  return null;\n}\nconst isExpr = (v) => typeof v === 'string' && v.trimStart().startsWith('=');\nconst isModelKey = (k) => /^(model|modelid|model_id|modelname|model_name|chatmodel|deploymentname)$/i.test(String(k));\nfunction collectModelRefs(node) {\n  const refs = [];\n  const walk = (val, p, parent) => {\n    if (val == null) return;\n    if (typeof val === 'string') {\n      if (parent && isModelKey(parent)) { refs.push({ value: val, where: p, dynamic: isExpr(val) }); return; }\n      if (isExpr(val)) { if (/model/i.test(val)) refs.push({ value: val, where: p, dynamic: true }); return; }\n      const re = /\\b(ft:)?(gpt-[a-z0-9.\\-]+|o3(?:-[a-z0-9.\\-]+)?|whisper-1|tts-1(?:-hd)?)\\b/gi;\n      let m; while ((m = re.exec(val))) refs.push({ value: m[0], where: p, dynamic: false });\n      return;\n    }\n    if (typeof val !== 'object') return;\n    if (Array.isArray(val)) { val.forEach((v, i) => walk(v, p + '[' + i + ']', parent)); return; }\n    if (typeof val.name === 'string' && isModelKey(val.name.trim().replace(/^=/, '')) && 'value' in val && val.__rl !== true) {\n      const v = val.value;\n      if (typeof v === 'string') { refs.push({ value: v, where: p + '.value', dynamic: isExpr(v) }); return; }\n      if (v && typeof v === 'object' && typeof v.value === 'string') { refs.push({ value: v.value, where: p + '.value.value', dynamic: isExpr(v.value) }); return; }\n    }\n    if (val.__rl === true && parent && isModelKey(parent)) { if (typeof val.value === 'string') refs.push({ value: val.value, where: p + '.value', dynamic: isExpr(val.value) || val.mode === 'expression' }); return; }\n    for (const [k, v] of Object.entries(val)) walk(v, p ? p + '.' + k : k, k);\n  };\n  walk(node.parameters || {}, 'parameters', null);\n  return refs;\n}\n\n// Read-only scan of ONE n8n instance through the public API (GET requests only).\nconst cfg = $('Config (Edit Fields)').first().json;\nconst apiKey = String(cfg.n8n_api_key || '').trim();\nif (!apiKey || apiKey.startsWith('PASTE_')) throw new Error('Paste a read-capable n8n API key into the Config node (field n8n_api_key). Clear it again before you export or share this workflow.');\nconst target = validateBaseUrl(cfg.n8n_base_url, cfg.allow_private_hosts === true, cfg.allowed_hosts);\nconst pageSize = Math.max(1, Math.min(Number(cfg.page_size) || 100, 250));\nconst maxPages = Math.max(1, Math.min(Number(cfg.max_pages) || 20, 100));\nconst execSample = Math.max(0, Math.min(Number(cfg.execution_sample) || 0, 250));\nconst includeInactive = cfg.include_inactive !== false;\n\nasync function getJson(pathname, qs) {\n  const params = Object.entries(qs || {}).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(String(v)));\n  const url = target.apiRoot + pathname + (params.length ? '?' + params.join('&') : '');\n  let res;\n  try {\n    res = await this.helpers.httpRequest({ method: 'GET', url, headers: { 'X-N8N-API-KEY': apiKey, Accept: 'application/json' }, json: true, disableFollowRedirect: true, returnFullResponse: true, ignoreHttpStatusErrors: true, timeout: 20000 });\n  } catch (e) {\n    throw new Error('GET ' + pathname + ' failed: ' + (e.message || e));\n  }\n  const status = res.statusCode;\n  if (status >= 300 && status < 400) throw new Error('GET ' + pathname + ' returned a redirect (' + status + '). Redirects are not followed.');\n  if (status === 401 || status === 403) throw new Error('GET ' + pathname + ' was refused (' + status + '). Check the API key and that the public API is enabled.');\n  if (status < 200 || status >= 300) throw new Error('GET ' + pathname + ' returned HTTP ' + status + '.');\n  return typeof res.body === 'string' ? JSON.parse(res.body) : res.body;\n}\n\nconst workflows = [];\nlet cursor = null, pages = 0, truncated = false;\ndo {\n  const body = await getJson.call(this, '/workflows', { limit: pageSize, cursor });\n  const data = Array.isArray(body && body.data) ? body.data : [];\n  workflows.push(...data);\n  const next = body && body.nextCursor;\n  pages++;\n  if (!next || next === cursor) { cursor = null; } else { cursor = next; }\n  if (cursor && pages >= maxPages) { truncated = true; cursor = null; }\n} while (cursor);\n\nlet executions = [], execNote = 'Execution sampling is off (execution_sample = 0).';\nif (execSample > 0) {\n  try {\n    const body = await getJson.call(this, '/executions', { limit: execSample, includeData: 'true' });\n    executions = (Array.isArray(body && body.data) ? body.data : []).slice(0, execSample);\n    execNote = 'Sampled ' + executions.length + ' recent executions for model IDs resolved at runtime.';\n  } catch (e) { execNote = 'Execution sample unavailable: ' + e.message; }\n}\n\nconst today = new Date().toISOString().slice(0, 10);\nconst rows = [];\nlet scanned = 0;\nfor (const wf of workflows) {\n  if (!includeInactive && wf.active !== true) continue;\n  scanned++;\n  for (const node of wf.nodes || []) {\n    if (!node || node.type === 'n8n-nodes-base.stickyNote') continue;\n    for (const ref of collectModelRefs(node)) {\n      if (ref.dynamic) {\n        const lits = String(ref.value).match(/['\"]([^'\"]+)['\"]/g) || [];\n        let hit = false;\n        for (const lit of lits) {\n          const m = lookupModel(lit.slice(1, -1));\n          if (m) { hit = true; rows.push({ workflow: wf.name, workflow_id: wf.id, published: wf.active === true, node: node.name, model: lit.slice(1, -1), status: m.shutdown < today ? 'already shut down' : 'retiring', shutdown: m.shutdown, replacement: m.replacement, source: 'expression literal' }); }\n        }\n        if (!hit) rows.push({ workflow: wf.name, workflow_id: wf.id, published: wf.active === true, node: node.name, model: String(ref.value).slice(0, 160), status: 'dynamic - needs review', shutdown: '', replacement: 'Check which model this resolves to', source: 'workflow' });\n        continue;\n      }\n      const m = lookupModel(ref.value);\n      if (m) rows.push({ workflow: wf.name, workflow_id: wf.id, published: wf.active === true, node: node.name, model: ref.value, status: m.shutdown < today ? 'already shut down' : 'retiring', shutdown: m.shutdown, replacement: m.replacement, source: 'workflow' });\n    }\n  }\n}\nconst wfById = new Map(workflows.map((w) => [String(w.id), w]));\nconst seenRuntime = new Set();\nfor (const ex of executions) {\n  const runData = ex && ex.data && ex.data.resultData && ex.data.resultData.runData;\n  if (!runData) continue;\n  for (const [nodeName, runs] of Object.entries(runData)) {\n    for (const run of runs || []) {\n      for (const out of (run && run.data && run.data.main) || []) {\n        for (const it of out || []) {\n          const mv = it && it.json && (it.json.model || it.json.modelId);\n          if (typeof mv !== 'string') continue;\n          const m = lookupModel(mv);\n          if (!m) continue;\n          const key = ex.workflowId + '|' + nodeName + '|' + normalizeModel(mv);\n          if (seenRuntime.has(key)) continue;\n          seenRuntime.add(key);\n          const wf = wfById.get(String(ex.workflowId));\n          rows.push({ workflow: wf ? wf.name : 'workflow-' + ex.workflowId, workflow_id: ex.workflowId, published: wf ? wf.active === true : null, node: nodeName, model: mv, status: m.shutdown < today ? 'already shut down' : 'retiring', shutdown: m.shutdown, replacement: m.replacement, source: 'execution sample' });\n        }\n      }\n    }\n  }\n}\n\nconst affected = new Set(rows.map((r) => String(r.workflow_id) + '|' + r.workflow)).size;\nconst summary = {\n  scan: 'Single-Instance OpenAI Model-Retirement Scanner',\n  instance: target.host,\n  scanned_at: new Date().toISOString(),\n  workflows_found: workflows.length,\n  workflows_scanned: scanned,\n  pages_read: pages,\n  truncated,\n  workflows_with_findings: affected,\n  retiring: rows.filter((r) => r.status === 'retiring').length,\n  already_shutdown: rows.filter((r) => r.status === 'already shut down').length,\n  dynamic_needs_review: rows.filter((r) => r.status === 'dynamic - needs review').length,\n  execution_note: execNote,\n  read_only: 'GET requests only. Nothing on this instance was changed.',\n};\nif (!rows.length) return [{ json: { ...summary, result: 'No retiring OpenAI model references found.' } }];\nreturn [{ json: summary }, ...rows.map((r) => ({ json: r }))];\n"
+      },
+      "id": "618d466d-16d7-5a32-9158-18efebee6d58",
+      "name": "Read-Only Scan + Retirement Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        120,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Run Scan": {
+      "main": [
+        [
+          {
+            "node": "Config (Edit Fields)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config (Edit Fields)": {
+      "main": [
+        [
+          {
+            "node": "Read-Only Scan + Retirement Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
