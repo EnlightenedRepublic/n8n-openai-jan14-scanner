@@ -38,6 +38,19 @@ Add `--json` for JSON output. Exit codes: 0 = scan finished, 1 = usage error, 2 
 
 Import `n8n-workflows/01-single-instance-openai-retirement-scanner.json` into n8n (**Workflows > Import from File**). It uses core nodes only and sends **GET requests only** to your own n8n public API. Put your n8n API key in the **Config (Edit Fields)** node, and clear it before you export or share the workflow. It never follows redirects and blocks metadata and link-local addresses. See [QUICKSTART.md](QUICKSTART.md).
 
+## Trace which connected workflows an OpenAI shutdown could affect
+
+Download [02-openai-migration-audit-dependency-tracing.json](n8n-workflows/02-openai-migration-audit-dependency-tracing.json) and import it into n8n (**Workflows > Import from File**). This additional workflow traces connections between AI and regular nodes and calls between workflows, then exports a prioritized CSV. It also flags suggested replacements that are retiring or require a different API, including the January 6 text-to-speech shutdown.
+
+1. Click **Execute workflow** to run the built-in demo without credentials. Download the CSV from **Create Migration CSV**.
+2. For live mode, create an **n8n API** credential using your instance URL followed by `/api/v1`, with permission to read workflows. Attach it to **Read Workflows from n8n**.
+3. Set `mode` to `live` in **Config (Edit Fields)** and run again.
+4. Optionally, activate the workflow after a successful live test to run daily at 9 AM. Successful scheduled live runs save history so later runs can show what changed. An incomplete scan stops without replacing saved history.
+
+This workflow reads existing workflows without changing them and sends no messages. Live mode requires access to the n8n API on your plan. Tested on n8n 1.123.112; no community nodes or OpenAI API key are needed.
+Dates and replacements for this additional workflow were checked on December 30, 2026 against [OpenAI's deprecations page](https://developers.openai.com/api/docs/deprecations).
+A connection identifies a candidate for testing and does not prove that every downstream node will fail. Test replacements on a copy.
+
 ## What it checks
 
 - Model IDs in model fields, including n8n resource-locator fields (`{ "__rl": true, "value": "gpt-4o" }`).
@@ -51,7 +64,7 @@ It does not change, activate, or deactivate any workflow, and it does not check 
 ## Need us to migrate & harden your production workflows in 7 days?
 
 If you run client workflows and want the migration done, tested, and handed back with a report, Republic Ops offers a **$1,500 7-Day Install Sprint**:
-[https://www.enlightenedrepublic.tech/#install-sprint?utm_source=github&utm_medium=readme&utm_campaign=jan2027-scanners](https://www.enlightenedrepublic.tech/#install-sprint?utm_source=github&utm_medium=readme&utm_campaign=jan2027-scanners)
+[https://www.enlightenedrepublic.tech/?utm_source=github&utm_medium=readme&utm_campaign=jan2027-scanners#install-sprint](https://www.enlightenedrepublic.tech/?utm_source=github&utm_medium=readme&utm_campaign=jan2027-scanners#install-sprint)
 
 Want the same free scanner as a Whop download, or the paid multi-client kits (full n8n 2.x/3.x upgrade checks, dry-run model diffs, multi-client reports)?
 Free kit on Whop: [https://whop.com/republic-ops/client-fleet-upgrade-kit-free/](https://whop.com/republic-ops/client-fleet-upgrade-kit-free/)

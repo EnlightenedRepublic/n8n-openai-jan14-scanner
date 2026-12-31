@@ -1,0 +1,872 @@
+{
+  "name": "Trace OpenAI Model Deprecations Across Connected n8n Workflows",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "ad831009-931f-4beb-a0cd-652823624e33",
+      "name": "Run Migration Audit",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "5b63e021-32c9-4ff0-ba1e-4c30e1b2917a",
+      "name": "Daily Migration Audit",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-1",
+              "name": "mode",
+              "value": "demo",
+              "type": "string"
+            },
+            {
+              "id": "cfg-2",
+              "name": "include_inactive",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "cfg-3",
+              "name": "include_disabled_nodes",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "cfg-4",
+              "name": "urgent_within_days",
+              "value": 14,
+              "type": "number"
+            },
+            {
+              "id": "cfg-5",
+              "name": "track_daily_changes",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "042fae67-168e-486a-892b-bcf6ec6a9e80",
+      "name": "Config (Edit Fields)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const cfg = $input.first().json;\nconst mode = String(cfg.mode || '').trim().toLowerCase();\nif (!['demo', 'live'].includes(mode)) throw new Error('Set mode to demo or live in Config (Edit Fields).');\nconst days = Number(cfg.urgent_within_days);\nif (!Number.isInteger(days) || days < 0 || days > 365) throw new Error('urgent_within_days must be a whole number from 0 to 365.');\nconst scheduled = $('Daily Migration Audit').isExecuted;\nif (scheduled && mode !== 'live') throw new Error('The daily audit needs live mode. Set mode to live and attach the n8n API credential before activating.');\nfor (const k of ['include_inactive','include_disabled_nodes','track_daily_changes']) {\n  if (typeof cfg[k] !== 'boolean') throw new Error(k + ' must be true or false in Config (Edit Fields).');\n}\nreturn [{ json: { ...cfg, mode, urgent_within_days: days } }];"
+      },
+      "id": "bd0851f1-7392-4058-b8be-a198d742940f",
+      "name": "Check Audit Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "eb671be1-54ed-4adf-b087-daabb5497a5e",
+              "leftValue": "={{ $json.mode === 'demo' }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "35020d99-4b65-4494-bd79-a6ff7ad5cc88",
+      "name": "Use Demo Data?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return [\n  {\n    \"id\": \"demo-1\",\n    \"name\": \"Demo - Customer voice replies\",\n    \"active\": true,\n    \"nodes\": [\n      {\n        \"name\": \"Generate voice reply\",\n        \"type\": \"n8n-nodes-base.httpRequest\",\n        \"parameters\": {\n          \"method\": \"POST\",\n          \"url\": \"https://api.openai.com/v1/audio/speech\",\n          \"jsonBody\": \"{\\\"model\\\":\\\"tts-1\\\",\\\"input\\\":\\\"Hello\\\"}\"\n        }\n      },\n      {\n        \"name\": \"Draft customer reply\",\n        \"type\": \"@n8n/n8n-nodes-langchain.lmChatOpenAi\",\n        \"parameters\": {\n          \"model\": {\n            \"__rl\": true,\n            \"mode\": \"list\",\n            \"value\": \"gpt-4o\"\n          }\n        }\n      },\n      {\n        \"name\": \"Customer support agent\",\n        \"type\": \"@n8n/n8n-nodes-langchain.agent\",\n        \"parameters\": {}\n      },\n      {\n        \"name\": \"Send customer reply\",\n        \"type\": \"n8n-nodes-base.noOp\",\n        \"parameters\": {}\n      }\n    ],\n    \"connections\": {\n      \"Draft customer reply\": {\n        \"ai_languageModel\": [\n          [\n            {\n              \"node\": \"Customer support agent\",\n              \"type\": \"ai_languageModel\",\n              \"index\": 0\n            }\n          ]\n        ]\n      },\n      \"Customer support agent\": {\n        \"main\": [\n          [\n            {\n              \"node\": \"Generate voice reply\",\n              \"type\": \"main\",\n              \"index\": 0\n            }\n          ]\n        ]\n      },\n      \"Generate voice reply\": {\n        \"main\": [\n          [\n            {\n              \"node\": \"Send customer reply\",\n              \"type\": \"main\",\n              \"index\": 0\n            }\n          ]\n        ]\n      }\n    }\n  },\n  {\n    \"id\": \"demo-2\",\n    \"name\": \"Demo - Meeting transcripts\",\n    \"active\": true,\n    \"nodes\": [\n      {\n        \"name\": \"Transcribe meeting\",\n        \"type\": \"n8n-nodes-base.openAi\",\n        \"parameters\": {\n          \"model\": \"gpt-4o-mini-transcribe-2025-03-20\"\n        }\n      },\n      {\n        \"name\": \"Choose summary model\",\n        \"type\": \"@n8n/n8n-nodes-langchain.lmChatOpenAi\",\n        \"parameters\": {\n          \"model\": \"={{ $json.selected_model }}\"\n        }\n      },\n      {\n        \"name\": \"Save meeting summary\",\n        \"type\": \"n8n-nodes-base.noOp\",\n        \"parameters\": {}\n      },\n      {\n        \"name\": \"Translate meeting audio\",\n        \"type\": \"n8n-nodes-base.httpRequest\",\n        \"parameters\": {\n          \"method\": \"POST\",\n          \"url\": \"https://api.openai.com/v1/audio/translations\"\n        }\n      }\n    ],\n    \"connections\": {\n      \"Transcribe meeting\": {\n        \"main\": [\n          [\n            {\n              \"node\": \"Save meeting summary\",\n              \"type\": \"main\",\n              \"index\": 0\n            }\n          ]\n        ]\n      },\n      \"Choose summary model\": {\n        \"main\": [\n          [\n            {\n              \"node\": \"Save meeting summary\",\n              \"type\": \"main\",\n              \"index\": 0\n            }\n          ]\n        ]\n      }\n    }\n  },\n  {\n    \"id\": \"demo-3\",\n    \"name\": \"Demo - Archived lead scoring\",\n    \"active\": false,\n    \"nodes\": [\n      {\n        \"name\": \"Score archived leads\",\n        \"type\": \"@n8n/n8n-nodes-langchain.lmChatOpenAi\",\n        \"parameters\": {\n          \"model\": \"gpt-4.1-mini\"\n        }\n      }\n    ]\n  },\n  {\n    \"id\": \"demo-4\",\n    \"name\": \"Demo - Already migrated workflow\",\n    \"active\": true,\n    \"nodes\": [\n      {\n        \"name\": \"Use current model\",\n        \"type\": \"@n8n/n8n-nodes-langchain.lmChatOpenAi\",\n        \"parameters\": {\n          \"model\": \"gpt-6-luna\"\n        }\n      }\n    ]\n  },\n  {\n    \"id\": \"demo-5\",\n    \"name\": \"Demo - Morning sales briefing\",\n    \"active\": true,\n    \"nodes\": [\n      {\n        \"name\": \"Score new leads\",\n        \"type\": \"n8n-nodes-base.executeWorkflow\",\n        \"parameters\": {\n          \"source\": \"database\",\n          \"workflowId\": {\n            \"__rl\": true,\n            \"mode\": \"id\",\n            \"value\": \"demo-3\"\n          }\n        }\n      }\n    ],\n    \"connections\": {}\n  },\n  {\n    \"id\": \"demo-6\",\n    \"name\": \"Demo - Weekly sales report\",\n    \"active\": true,\n    \"nodes\": [\n      {\n        \"name\": \"Run sales briefing\",\n        \"type\": \"n8n-nodes-base.executeWorkflow\",\n        \"parameters\": {\n          \"source\": \"database\",\n          \"workflowId\": \"demo-5\"\n        }\n      }\n    ],\n    \"connections\": {}\n  }\n].map(json => ({ json }));"
+      },
+      "id": "2eef4cb0-7401-450f-9d59-01ccd1dd1af4",
+      "name": "Load Demo Workflows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "workflow",
+        "operation": "getAll",
+        "returnAll": true,
+        "filters": {}
+      },
+      "id": "7a63c0bf-1912-4dd1-9c6c-619357e81752",
+      "name": "Read Workflows from n8n",
+      "type": "n8n-nodes-base.n8n",
+      "typeVersion": 1,
+      "position": [
+        960,
+        160
+      ],
+      "credentials": {
+        "n8nApi": {
+          "id": "",
+          "name": "n8n API"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const items = $input.all().map(i => i.json || {});\nconst mode = $('Check Audit Settings').first().json.mode;\nconst workflows = [], errors = [];\nfor (const item of items) {\n  if (item.error) {\n    errors.push('Could not read workflows from n8n. Check the n8n API credential, base URL, and workflow read permission.');\n  } else if (Array.isArray(item.nodes)) {\n    if (item.nodes.some(n => n && n.type === 'n8n-nodes-base.code' && String(n.parameters && n.parameters.jsCode || '').startsWith('// REPUBLIC_OPS_OPENAI_MIGRATION_SCANNER'))) continue;\n    workflows.push({ id: item.id || '', name: item.name || 'Untitled workflow', active: item.active === true, nodes: item.nodes.map(n => n ? { name: n.name, type: n.type, disabled: n.disabled === true, parameters: n.parameters || {} } : null), connections: item.connections || {}, audit_index: workflows.length });\n  } else if (Object.keys(item).length === 0 && items.length === 1) {\n    // The native n8n node returns an empty item when the instance has no workflows.\n  } else {\n    errors.push('An unexpected workflow response was received. The scan may be incomplete.');\n  }\n}\nreturn [{ json: { mode, workflows, errors: [...new Set(errors)] } }];"
+      },
+      "id": "e9a6ba2b-ca27-48bd-b030-461447444464",
+      "name": "Prepare Workflow Inventory",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// REPUBLIC_OPS_OPENAI_MIGRATION_SCANNER\n// Shutdown dates verified against https://platform.openai.com/docs/deprecations on 2026-12-29.\nconst RETIRING = {\"tts-1\":[\"2027-01-06\",\"gpt-realtime-2.1-mini\"],\"tts-1-hd\":[\"2027-01-06\",\"gpt-realtime-2.1-mini\"],\"gpt-4o-mini-tts\":[\"2027-01-06\",\"gpt-realtime-2.1-mini\"],\"gpt-4o-mini-tts-2025-03-20\":[\"2027-01-06\",\"gpt-realtime-2.1-mini\"],\"gpt-4o-mini-tts-2025-12-15\":[\"2027-01-06\",\"gpt-realtime-2.1-mini\"],\"gpt-4o\":[\"2027-01-14\",\"gpt-6-luna\"],\"gpt-4o-2024-08-06\":[\"2027-01-14\",\"gpt-6-luna\"],\"gpt-4o-2024-11-20\":[\"2027-01-14\",\"gpt-6-luna\"],\"gpt-4o-mini\":[\"2027-01-14\",\"gpt-6-luna\"],\"gpt-4o-mini-2024-07-18\":[\"2027-01-14\",\"gpt-6-luna\"],\"gpt-4.1\":[\"2027-01-14\",\"gpt-6-luna\"],\"gpt-4.1-2025-04-14\":[\"2027-01-14\",\"gpt-6-luna\"],\"gpt-4.1-mini\":[\"2027-01-14\",\"gpt-6-luna\"],\"gpt-4.1-mini-2025-04-14\":[\"2027-01-14\",\"gpt-6-luna\"],\"gpt-realtime\":[\"2027-01-20\",\"gpt-realtime-2.1\"],\"gpt-realtime-2025-08-28\":[\"2027-01-20\",\"gpt-realtime-2.1\"],\"gpt-audio\":[\"2027-01-20\",\"gpt-audio-1.5\"],\"gpt-audio-2025-08-28\":[\"2027-01-20\",\"gpt-audio-1.5\"],\"gpt-4o-audio\":[\"2027-01-20\",\"gpt-audio-1.5\"],\"gpt-4o-realtime\":[\"2027-01-20\",\"gpt-realtime-2.1\"],\"gpt-realtime-mini\":[\"2027-01-20\",\"gpt-realtime-2.1-mini\"],\"gpt-realtime-mini-2025-12-15\":[\"2027-01-20\",\"gpt-realtime-2.1-mini\"],\"gpt-audio-mini\":[\"2027-01-20\",\"gpt-audio-1.5\"],\"gpt-audio-mini-2025-12-15\":[\"2027-01-20\",\"gpt-audio-1.5\"],\"gpt-4o-mini-realtime\":[\"2027-01-20\",\"gpt-realtime-2.1-mini\"],\"gpt-4o-mini-audio\":[\"2027-01-20\",\"gpt-audio-1.5\"],\"gpt-4o-mini-transcribe-2025-03-20\":[\"2027-01-20\",\"gpt-4o-mini-transcribe-2025-12-15\"],\"gpt-5.5-cyber-preview\":[\"2027-02-01\",\"The most capable cyber model available to you.\"],\"gpt-image-2\":[\"2027-02-10\",\"gpt-image-2.6-sunburst or gpt-image-2.6-flare\"],\"gpt-image-2-2026-04-21\":[\"2027-02-10\",\"gpt-image-2.6-sunburst or gpt-image-2.6-flare\"],\"whisper-1\":[\"2027-02-26\",\"gpt-live-transcribe or gpt-transcribe\"],\"gpt-4o-transcribe\":[\"2027-02-26\",\"gpt-live-transcribe or gpt-transcribe\"],\"gpt-4o-mini-transcribe\":[\"2027-02-26\",\"gpt-live-transcribe or gpt-transcribe\"],\"gpt-4o-mini-transcribe-2025-12-15\":[\"2027-02-26\",\"gpt-live-transcribe or gpt-transcribe\"],\"gpt-4o-transcribe-diarize\":[\"2027-02-26\",\"gpt-live-transcribe or gpt-transcribe\"],\"gpt-5.3-codex\":[\"2027-04-01\",\"gpt-6.2-sol\"],\"gpt-5.4-nano\":[\"2027-04-01\",\"gpt-6-luna\"],\"gpt-5.4-nano-2026-03-17\":[\"2027-04-01\",\"gpt-6-luna\"],\"gpt-5.1\":[\"2027-04-01\",\"gpt-6.2-sol\"],\"gpt-5.1-2025-11-13\":[\"2027-04-01\",\"gpt-6.2-sol\"],\"gpt-realtime-2\":[\"2027-06-01\",\"gpt-realtime-2.1\"],\"gpt-live-1\":[\"2027-06-01\",\"gpt-live-1.1\"],\"gpt-5\":[\"2026-12-11\",\"gpt-6.2-sol\"],\"gpt-5-2025-08-07\":[\"2026-12-11\",\"gpt-6.2-sol\"],\"gpt-5-mini\":[\"2026-12-11\",\"gpt-6.1-terra\"],\"gpt-5-mini-2025-08-07\":[\"2026-12-11\",\"gpt-6.1-terra\"],\"gpt-5-nano\":[\"2026-12-11\",\"gpt-6-luna\"],\"gpt-5-nano-2025-08-07\":[\"2026-12-11\",\"gpt-6-luna\"],\"gpt-5-pro\":[\"2026-12-11\",\"gpt-6.2-sol ( reasoning.mode: pro ) in the Responses API\"],\"gpt-5-pro-2025-10-06\":[\"2026-12-11\",\"gpt-6.2-sol ( reasoning.mode: pro ) in the Responses API\"],\"o3\":[\"2026-12-11\",\"gpt-6.2-sol\"],\"o3-2025-04-16\":[\"2026-12-11\",\"gpt-6.2-sol\"],\"o3-pro\":[\"2026-12-11\",\"gpt-6.2-sol ( reasoning.mode: pro ) in the Responses API\"],\"o3-pro-2025-06-10\":[\"2026-12-11\",\"gpt-6.2-sol ( reasoning.mode: pro ) in the Responses API\"],\"gpt-image-1-mini\":[\"2026-12-01\",\"gpt-image-2.6-sunburst or gpt-image-2.6-flare\"],\"gpt-image-1.5\":[\"2026-12-01\",\"gpt-image-2.6-sunburst or gpt-image-2.6-flare\"],\"gpt-image-1.5-2025-12-16\":[\"2026-12-01\",\"gpt-image-2.6-sunburst or gpt-image-2.6-flare\"],\"chatgpt-image-latest\":[\"2026-12-01\",\"gpt-image-2.6-sunburst or gpt-image-2.6-flare\"],\"gpt-3.5-turbo-0125\":[\"2026-10-23\",\"gpt-5.6-terra\"],\"gpt-3.5-turbo\":[\"2026-10-23\",\"gpt-5.6-terra\"],\"gpt-3.5-turbo-completions\":[\"2026-10-23\",\"gpt-5.6-terra\"],\"gpt-4-0613\":[\"2026-10-23\",\"gpt-5.6-sol\"],\"gpt-4\":[\"2026-10-23\",\"gpt-5.6-sol\"],\"gpt-4-0613-completions\":[\"2026-10-23\",\"gpt-5.6-sol\"],\"gpt-4-completions\":[\"2026-10-23\",\"gpt-5.6-sol\"],\"gpt-4-1106-preview\":[\"2026-10-23\",\"gpt-5.6-sol\"],\"gpt-4-turbo\":[\"2026-10-23\",\"gpt-5.6-sol\"],\"gpt-4-turbo-2024-04-09\":[\"2026-10-23\",\"gpt-5.6-sol\"],\"gpt-4-turbo-completions\":[\"2026-10-23\",\"gpt-5.6-sol\"],\"gpt-4.1-nano\":[\"2026-10-23\",\"gpt-5.6-luna\"],\"gpt-4.1-nano-2025-04-14\":[\"2026-10-23\",\"gpt-5.6-luna\"],\"gpt-4o-2024-05-13\":[\"2026-10-23\",\"gpt-5.6-sol\"],\"gpt-image-1\":[\"2026-10-23\",\"gpt-image-2.5-sunburst or gpt-image-2.5-flare\"],\"o1-2024-12-17\":[\"2026-10-23\",\"gpt-5.6-sol\"],\"o1\":[\"2026-10-23\",\"gpt-5.6-sol\"],\"o1-pro-2025-03-19\":[\"2026-10-23\",\"gpt-5.6-sol ( reasoning.mode: pro )\"],\"o1-pro\":[\"2026-10-23\",\"gpt-5.6-sol ( reasoning.mode: pro )\"],\"o3-mini-2025-01-31\":[\"2026-10-23\",\"gpt-5.6-sol\"],\"o3-mini\":[\"2026-10-23\",\"gpt-5.6-sol\"],\"o4-mini-2025-04-16\":[\"2026-10-23\",\"gpt-5.6-terra\"],\"o4-mini\":[\"2026-10-23\",\"gpt-5.6-terra\"],\"gpt-5.4-cyber\":[\"2026-10-01\",\"The most capable cyber model available to you.\"],\"gpt-3.5-turbo-instruct\":[\"2026-09-28\",\"gpt-5.6-terra\"],\"babbage-002\":[\"2026-09-28\",\"gpt-5.6-terra\"],\"davinci-002\":[\"2026-09-28\",\"gpt-5.6-terra\"],\"gpt-3.5-turbo-1106\":[\"2026-09-28\",\"gpt-5.6-terra\"],\"sora-2\":[\"2026-09-24\",\"No one-to-one replacement\"],\"sora-2-pro\":[\"2026-09-24\",\"No one-to-one replacement\"],\"sora-2-2025-10-06\":[\"2026-09-24\",\"No one-to-one replacement\"],\"sora-2-2025-12-08\":[\"2026-09-24\",\"No one-to-one replacement\"],\"sora-2-pro-2025-10-06\":[\"2026-09-24\",\"No one-to-one replacement\"],\"gpt-5.2-chat-latest\":[\"2026-08-10\",\"gpt-5.6-sol\"],\"gpt-5.3-chat-latest\":[\"2026-08-10\",\"gpt-5.6-sol\"],\"computer-use-preview-2025-03-11\":[\"2026-07-23\",\"gpt-5.6-terra\"],\"computer-use-preview\":[\"2026-07-23\",\"gpt-5.6-terra\"],\"gpt-4o-mini-search-preview-2025-03-11\":[\"2026-07-23\",\"gpt-5.6-terra\"],\"gpt-4o-search-preview-2025-03-11\":[\"2026-07-23\",\"gpt-5.6-terra\"],\"gpt-5-chat-latest\":[\"2026-07-23\",\"gpt-5.6-sol\"],\"gpt-5-codex\":[\"2026-07-23\",\"gpt-5.6-sol\"],\"gpt-5.1-chat-latest\":[\"2026-07-23\",\"gpt-5.6-sol\"],\"gpt-5.1-codex\":[\"2026-07-23\",\"gpt-5.6-sol\"],\"gpt-5.1-codex-max\":[\"2026-07-23\",\"gpt-5.6-sol\"],\"gpt-5.1-codex-mini\":[\"2026-07-23\",\"gpt-5.6-terra\"],\"gpt-audio-mini-2025-10-06\":[\"2026-07-23\",\"gpt-audio-1.5\"],\"gpt-realtime-mini-2025-10-06\":[\"2026-07-23\",\"gpt-realtime-2.1-mini\"],\"o3-deep-research-2025-06-26\":[\"2026-07-23\",\"gpt-5.6-sol\"],\"o3-deep-research\":[\"2026-07-23\",\"gpt-5.6-sol\"],\"o4-mini-deep-research-2025-06-26\":[\"2026-07-23\",\"gpt-5.6-sol\"],\"o4-mini-deep-research\":[\"2026-07-23\",\"gpt-5.6-sol\"],\"gpt-5.2-codex\":[\"2026-07-23\",\"gpt-5.6-sol\"],\"dall-e-2\":[\"2026-05-12\",\"Image generation guide\"],\"dall-e-3\":[\"2026-05-12\",\"Image generation guide\"],\"gpt-4o-realtime-preview\":[\"2026-05-07\",\"gpt-realtime-1.5\"],\"gpt-4o-realtime-preview-2025-06-03\":[\"2026-05-07\",\"gpt-realtime-1.5\"],\"gpt-4o-realtime-preview-2024-12-17\":[\"2026-05-07\",\"gpt-realtime-1.5\"],\"gpt-4o-mini-realtime-preview\":[\"2026-05-07\",\"gpt-realtime-mini\"],\"gpt-4o-audio-preview\":[\"2026-05-07\",\"gpt-audio-1.5\"],\"gpt-4o-mini-audio-preview\":[\"2026-05-07\",\"gpt-audio-mini\"],\"gpt-4-0314\":[\"2026-03-26\",\"gpt-5 , or gpt-4.1 for latency-sensitive tasks that don’t require reasoning\"],\"chatgpt-4o-latest\":[\"2026-02-17\",\"gpt-5.1-chat-latest\"],\"codex-mini-latest\":[\"2026-02-12\",\"gpt-5-codex-mini\"]};\nconst isExpr = (v) => typeof v === 'string' && v.trimStart().startsWith('=');\nconst isModelKey = (k) => /^(model|modelid|model_id|modelname|model_name|chatmodel|deploymentname)$/i.test(String(k));\nfunction collectModelRefs(node) {\n  const refs = [];\n  const walk = (val, p, parent) => {\n    if (val == null) return;\n    if (typeof val === 'string') {\n      if (parent && isModelKey(parent)) { refs.push({ value: val, where: p, dynamic: isExpr(val) }); return; }\n      if (isExpr(val)) {\n        const re = /\\b(?:ft:)?(?:gpt-[a-z0-9.\\-]+|chatgpt-[a-z0-9.\\-]+|sora-2(?:-[a-z0-9.\\-]+)?|o3(?:-[a-z0-9.\\-]+)?|whisper-1|tts-1(?:-hd)?)\\b/gi;\n        let m; while ((m = re.exec(val))) refs.push({ value: m[0], where: p, dynamic: false });\n        if (/\\b(?:selected_model|model_id|modelId|model_name|modelName)\\b|\\bmodel\\s*['\"]?\\s*[:,}]|[\\[$]\\s*\\.?\\s*model\\b|\\.model\\b/.test(val)) {\n          // A computed model in an HTTP body or assignment needs manual review.\n          const computed = /(?:\\$json|\\$\\(|\\$node|\\$vars|\\$env|[?:])/.test(val);\n          if (computed) refs.push({ value: val, where: p, dynamic: true });\n        }\n        return;\n      }\n      const re = /\\b(ft:)?(gpt-[a-z0-9.\\-]+|o3(?:-[a-z0-9.\\-]+)?|whisper-1|tts-1(?:-hd)?)\\b/gi;\n      let m; while ((m = re.exec(val))) refs.push({ value: m[0], where: p, dynamic: false });\n      return;\n    }\n    if (typeof val !== 'object') return;\n    if (Array.isArray(val)) { val.forEach((v, i) => walk(v, p + '[' + i + ']', parent)); return; }\n    if (typeof val.name === 'string' && isModelKey(val.name.trim().replace(/^=/, '')) && 'value' in val && val.__rl !== true) {\n      const v = val.value;\n      if (typeof v === 'string') { refs.push({ value: v, where: p + '.value', dynamic: isExpr(v) }); return; }\n      if (v && typeof v === 'object' && typeof v.value === 'string') { refs.push({ value: v.value, where: p + '.value.value', dynamic: isExpr(v.value) }); return; }\n    }\n    if (val.__rl === true && parent && isModelKey(parent)) { if (typeof val.value === 'string') refs.push({ value: val.value, where: p + '.value', dynamic: isExpr(val.value) || val.mode === 'expression' }); return; }\n    for (const [k, v] of Object.entries(val)) walk(v, p ? p + '.' + k : k, k);\n  };\n  walk(node.parameters || {}, 'parameters', null);\n  return refs;\n}\n\n\nconst cfg = $('Check Audit Settings').first().json;\nconst inventory = $input.first().json;\nconst now = new Date();\nconst today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());\nfunction normalize(raw) {\n  let s = String(raw || '').trim().toLowerCase().replace(/^openai\\//, '');\n  if (s.startsWith('ft:')) s = s.split(':')[1] || '';\n  return s;\n}\n\nconst inventoryWorkflows = inventory.workflows || [];\nconst idMap = new Map();\ninventoryWorkflows.forEach((wf, i) => { if (wf.id !== '' && wf.id != null) idMap.set(String(wf.id), i); });\nconst callers = inventoryWorkflows.map(() => []);\nconst unresolvedCalls = [];\ninventoryWorkflows.forEach((wf, i) => {\n  for (const n of wf.nodes || []) {\n    if (!n || n.disabled) continue;\n    if (!['n8n-nodes-base.executeWorkflow','@n8n/n8n-nodes-langchain.toolWorkflow'].includes(n.type)) continue;\n    const p = n.parameters || {};\n    if (p.source && p.source !== 'database') continue;\n    const raw = p.workflowId;\n    const target = raw && typeof raw === 'object' ? raw.value : raw;\n    if (target == null || target === '') continue;\n    const key = String(target);\n    if (!key.startsWith('=') && idMap.has(key)) {\n      callers[idMap.get(key)].push({ caller:i, node:n.name || 'Unnamed node' });\n    } else {\n      unresolvedCalls.push({ workflow:wf.name, node:n.name || 'Unnamed node', reason:key.startsWith('=') ? 'Dynamic sub-workflow selection' : 'Target workflow not available to this scan' });\n    }\n  }\n});\nfunction getCallers(i) {\n  const seen = new Set([i]), queue=[i], result=[];\n  while(queue.length) {\n    const current=queue.shift();\n    for(const c of callers[current] || []) {\n      if(seen.has(c.caller)) continue;\n      seen.add(c.caller); queue.push(c.caller); result.push(c.caller);\n    }\n  }\n  return result;\n}\nconst effectiveActive = inventoryWorkflows.map(wf=>wf.active===true);\n{\n  const queue=[], visited=new Set();\n  inventoryWorkflows.forEach((wf,i)=>{if(wf.active){queue.push(i);visited.add(i);}});\n  // Traverse forward from active workflows to include inactive sub-workflows they call.\n  const children=inventoryWorkflows.map(()=>[]);\n  callers.forEach((list,child)=>list.forEach(c=>children[c.caller].push(child)));\n  while(queue.length){\n    const i=queue.shift();\n    for(const child of children[i]) if(!visited.has(child)){visited.add(child);effectiveActive[child]=true;queue.push(child);}\n  }\n}\n\nconst rows = [], seen = new Set();\nlet scanned = 0;\nfunction addRow(row) {\n  const key = JSON.stringify([row.workflow_id, row.workflow, row.node, row.location, row.model, row.status]);\n  if (!seen.has(key)) { seen.add(key); rows.push(row); }\n}\nfor (const [wi,wf] of inventoryWorkflows.entries()) {\n  if (!cfg.include_inactive && !effectiveActive[wi]) continue;\n  scanned++;\n  for (const node of wf.nodes || []) {\n    if (!node || node.type === 'n8n-nodes-base.stickyNote') continue;\n    if (node.disabled && !cfg.include_disabled_nodes) continue;\n    for (const ref of collectModelRefs(node)) {\n      const base = { workflow: wf.name, workflow_id: wf.id, active: wf.active, disabled_node: node.disabled === true, node: node.name || 'Unnamed node', location: ref.where, audit_index: wi };\n      const values = ref.dynamic ? [...String(ref.value).matchAll(/['\"]([^'\"]+)['\"]/g)].map(m => m[1]) : [ref.value];\n      let matched = false;\n      for (const value of values) {\n        const id = normalize(value);\n        if (!Object.prototype.hasOwnProperty.call(RETIRING, id)) continue;\n        matched = true;\n        const [shutdown, replacement] = RETIRING[id];\n        const remaining = Math.round((Date.parse(shutdown + 'T00:00:00Z') - today) / 86400000);\n        const status = remaining <= 0 ? 'shutdown date reached' : 'retiring';\n        let priority = !effectiveActive[wi] || node.disabled ? '4 - Inactive or disabled' : remaining <= 0 ? '0 - Already unavailable' : remaining <= cfg.urgent_within_days ? '1 - Urgent' : '2 - Upcoming';\n        if (node.disabled) priority = '4 - Inactive or disabled';\n        addRow({ ...base, priority, model: id, status, shutdown, days_remaining: remaining, recommended_replacement: replacement });\n      }\n      if (ref.dynamic) {\n        addRow({ ...base, priority: (!effectiveActive[wi] || node.disabled) ? '4 - Inactive or disabled' : '3 - Review dynamic model', model: '(expression)', status: matched ? 'dynamic - review remaining values' : 'dynamic - needs review', shutdown: '', days_remaining: '', recommended_replacement: 'Inspect this field to see which models it selects at runtime' });\n      }\n    }\n  }\n}\n\n// Native OpenAI audio translation and explicit HTTP calls to the retiring endpoint.\nfor (const [wi,wf] of inventoryWorkflows.entries()) {\n if (!cfg.include_inactive && !effectiveActive[wi]) continue;\n for (const node of wf.nodes || []) {\n  if (!node || node.type === 'n8n-nodes-base.stickyNote') continue;\n  if (node.disabled && !cfg.include_disabled_nodes) continue;\n  const url = node.parameters && node.parameters.url;\n  const isHttp = node.type === 'n8n-nodes-base.httpRequest' && typeof url === 'string' && /(?:api\\.(?:openai\\.com)|(?:eu|us)\\.api\\.openai\\.com)\\/v1\\/audio\\/translations(?:\\b|\\/|\\?|$)/i.test(url);\n  const isNative = node.type === 'n8n-nodes-base.openAi' && node.parameters && (node.parameters.resource === 'audio') && ['translate','audioTranslate'].includes(node.parameters.operation);\n  if (!isHttp && !isNative) continue;\n  const shutdown='2027-02-26';\n  const remaining=Math.round((Date.parse(shutdown+'T00:00:00Z')-today)/86400000);\n  const priority=!effectiveActive[wi] || node.disabled ? '4 - Inactive or disabled' : remaining<=0 ? '0 - Already unavailable' : remaining<=cfg.urgent_within_days ? '1 - Urgent' : '2 - Upcoming';\n  addRow({workflow:wf.name,workflow_id:wf.id,active:wf.active,disabled_node:node.disabled===true,node:node.name||'Unnamed node',location:isNative?'parameters.operation':'parameters.url',audit_index:wi,priority,model:'/v1/audio/translations',status:remaining<=0?'shutdown date reached':'retiring endpoint',shutdown,days_remaining:remaining,recommended_replacement:'/v1/realtime/translations'});\n }\n}\n\nreturn [{ json: { unresolved_calls: unresolvedCalls, mode: inventory.mode, scanned_at: now.toISOString(), workflows_scanned: scanned, errors: inventory.errors || [], findings: rows } }];"
+      },
+      "id": "1406c6e5-20f8-482f-b39c-521484659a1a",
+      "name": "Find Retiring OpenAI Models",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const scan=$('Compare Previous Daily Audit').first().json;\nconst groups=new Map();\nfor(const f of scan.findings){\n const key=JSON.stringify([f.workflow_id,f.workflow]);\n if(!groups.has(key))groups.set(key,{workflow:f.workflow,workflow_id:f.workflow_id,active:f.active,priority:f.priority,earliest_shutdown:'',retiring_references:0,dynamic_references:0,affected_nodes:[],calling_workflows:[],impact_score:0,compatibility_warnings:0});\n const g=groups.get(key);\n if(f.priority<g.priority)g.priority=f.priority;\n if(f.shutdown&&(!g.earliest_shutdown||f.shutdown<g.earliest_shutdown))g.earliest_shutdown=f.shutdown;\n if(f.model==='(expression)')g.dynamic_references++;else g.retiring_references++;\n if(!g.affected_nodes.includes(f.node))g.affected_nodes.push(f.node);\n for(const c of f.calling_workflows||[])if(!g.calling_workflows.includes(c.name))g.calling_workflows.push(c.name);\n g.impact_score=Math.max(g.impact_score,f.impact_score||0);\n if(f.migration_notes)g.compatibility_warnings++;\n}\nconst plan=[...groups.values()].sort((a,b)=>a.priority.localeCompare(b.priority)||(a.earliest_shutdown||'9999').localeCompare(b.earliest_shutdown||'9999')||b.impact_score-a.impact_score||String(a.workflow).localeCompare(String(b.workflow)));\nreturn [{json:{result:scan.errors.length?'incomplete':plan.length?'action needed':'no findings',mode:scan.mode,scanned_at:scan.scanned_at,workflows_scanned:scan.workflows_scanned,affected_workflows:plan.length,errors:scan.errors,plan,changes:scan.changes||{},unresolved_calls:scan.unresolved_calls||[],read_only:true}}];\n"
+      },
+      "id": "83f0aaac-e661-4b02-942a-1f2c5c2c62b4",
+      "name": "Build Workflow Migration Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2560,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f8905036-e555-4735-b94d-818cd7bda63f",
+              "leftValue": "={{ $json.errors.length > 0 }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d951f9a1-929c-4806-bbd9-909f961b3f41",
+      "name": "Did Reading Fail?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2080,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "throw new Error($input.first().json.errors.join(' ') + ' No complete migration report was produced.');"
+      },
+      "id": "afa92035-e636-4c8e-82b9-569a623d00db",
+      "name": "Report Scan Failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2320,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "bb0603f7-4ad7-41b4-b27f-f9660d890d39",
+              "leftValue": "={{ $json.findings.length > 0 || (($json.changes && $json.changes.no_longer_detected) ? $json.changes.no_longer_detected.length : 0) > 0 }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2a5d7f2c-e0d4-4707-a53a-04bace897be8",
+      "name": "Any Migration or Review Needed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2560,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const scan=$input.first().json;\nconst safe=v=>typeof v==='string'&&(/^[\\s]*[=+\\-@]/.test(v)||/^[\\t\\r\\n]/.test(v))?\"'\"+v:v;\nreturn scan.findings.map((r,i)=>{\n const row={record_type:'current finding',priority:r.priority,workflow:r.workflow,workflow_id:String(r.workflow_id),active:r.active,disabled_node:r.disabled_node,node:r.node,location:r.location,model:r.model,status:r.status,shutdown:r.shutdown,days_remaining:r.days_remaining,recommended_replacement:r.recommended_replacement,migration_notes:r.migration_notes||'',downstream_nodes:(r.downstream_nodes||[]).join('; '),calling_workflows:(r.calling_workflows||[]).map(c=>c.name).join('; '),impact_score:r.impact_score||0,change:r.change||''};\n for(const k of Object.keys(row))row[k]=safe(row[k]);\n return {json:row,pairedItem:{item:0}};\n}).concat(((scan.changes&&scan.changes.no_longer_detected)||[]).map(r=>{\n const row={record_type:'no longer detected',priority:'',workflow:r.workflow,workflow_id:String(r.workflow_id),active:'',disabled_node:'',node:r.node,location:r.location,model:r.model,status:'Not found in current scan; may have been changed, deleted, or excluded',shutdown:r.shutdown,days_remaining:'',recommended_replacement:'',migration_notes:'',downstream_nodes:'',calling_workflows:'',impact_score:'',change:'no longer detected'};\n for(const k of Object.keys(row))row[k]=safe(row[k]);\n return {json:row,pairedItem:{item:0}};\n}));\n"
+      },
+      "id": "57e9efce-8521-4b09-8896-e007febe4e65",
+      "name": "Prepare Migration Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2800,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "csv",
+        "binaryPropertyName": "data",
+        "options": {
+          "fileName": "openai-model-migration.csv"
+        }
+      },
+      "id": "32592ce0-bc78-4e6d-9fc3-df54d51bcf39",
+      "name": "Create Migration CSV",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        3080,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const s=$input.first().json;\nreturn [{json:{result:'no findings',mode:s.mode,workflows_scanned:s.workflows_scanned,message:s.workflows_scanned?'No listed retiring OpenAI models, retiring translation endpoints, or dynamic model references were found.':'No workflows matched the scan settings.',changes:s.changes||{},unresolved_calls:s.unresolved_calls||[]}}];"
+      },
+      "id": "0307b527-b3c4-4310-8102-a711993d7fb2",
+      "name": "Report No Migration Needed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2800,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// REPUBLIC_OPS_OPENAI_MIGRATION_SCANNER\nconst scan=$input.first().json;\nconst inventory=$('Prepare Workflow Inventory').first().json;\nconst RETIRING={\"tts-1\": [\"2027-01-06\", \"gpt-realtime-2.1-mini\"], \"tts-1-hd\": [\"2027-01-06\", \"gpt-realtime-2.1-mini\"], \"gpt-4o-mini-tts\": [\"2027-01-06\", \"gpt-realtime-2.1-mini\"], \"gpt-4o-mini-tts-2025-03-20\": [\"2027-01-06\", \"gpt-realtime-2.1-mini\"], \"gpt-4o-mini-tts-2025-12-15\": [\"2027-01-06\", \"gpt-realtime-2.1-mini\"], \"gpt-4o\": [\"2027-01-14\", \"gpt-6-luna\"], \"gpt-4o-2024-08-06\": [\"2027-01-14\", \"gpt-6-luna\"], \"gpt-4o-2024-11-20\": [\"2027-01-14\", \"gpt-6-luna\"], \"gpt-4o-mini\": [\"2027-01-14\", \"gpt-6-luna\"], \"gpt-4o-mini-2024-07-18\": [\"2027-01-14\", \"gpt-6-luna\"], \"gpt-4.1\": [\"2027-01-14\", \"gpt-6-luna\"], \"gpt-4.1-2025-04-14\": [\"2027-01-14\", \"gpt-6-luna\"], \"gpt-4.1-mini\": [\"2027-01-14\", \"gpt-6-luna\"], \"gpt-4.1-mini-2025-04-14\": [\"2027-01-14\", \"gpt-6-luna\"], \"gpt-realtime\": [\"2027-01-20\", \"gpt-realtime-2.1\"], \"gpt-realtime-2025-08-28\": [\"2027-01-20\", \"gpt-realtime-2.1\"], \"gpt-audio\": [\"2027-01-20\", \"gpt-audio-1.5\"], \"gpt-audio-2025-08-28\": [\"2027-01-20\", \"gpt-audio-1.5\"], \"gpt-4o-audio\": [\"2027-01-20\", \"gpt-audio-1.5\"], \"gpt-4o-realtime\": [\"2027-01-20\", \"gpt-realtime-2.1\"], \"gpt-realtime-mini\": [\"2027-01-20\", \"gpt-realtime-2.1-mini\"], \"gpt-realtime-mini-2025-12-15\": [\"2027-01-20\", \"gpt-realtime-2.1-mini\"], \"gpt-audio-mini\": [\"2027-01-20\", \"gpt-audio-1.5\"], \"gpt-audio-mini-2025-12-15\": [\"2027-01-20\", \"gpt-audio-1.5\"], \"gpt-4o-mini-realtime\": [\"2027-01-20\", \"gpt-realtime-2.1-mini\"], \"gpt-4o-mini-audio\": [\"2027-01-20\", \"gpt-audio-1.5\"], \"gpt-4o-mini-transcribe-2025-03-20\": [\"2027-01-20\", \"gpt-4o-mini-transcribe-2025-12-15\"], \"gpt-5.5-cyber-preview\": [\"2027-02-01\", \"The most capable cyber model available to you.\"], \"gpt-image-2\": [\"2027-02-10\", \"gpt-image-2.6-sunburst or gpt-image-2.6-flare\"], \"gpt-image-2-2026-04-21\": [\"2027-02-10\", \"gpt-image-2.6-sunburst or gpt-image-2.6-flare\"], \"whisper-1\": [\"2027-02-26\", \"gpt-live-transcribe or gpt-transcribe\"], \"gpt-4o-transcribe\": [\"2027-02-26\", \"gpt-live-transcribe or gpt-transcribe\"], \"gpt-4o-mini-transcribe\": [\"2027-02-26\", \"gpt-live-transcribe or gpt-transcribe\"], \"gpt-4o-mini-transcribe-2025-12-15\": [\"2027-02-26\", \"gpt-live-transcribe or gpt-transcribe\"], \"gpt-4o-transcribe-diarize\": [\"2027-02-26\", \"gpt-live-transcribe or gpt-transcribe\"], \"gpt-5.3-codex\": [\"2027-04-01\", \"gpt-6.2-sol\"], \"gpt-5.4-nano\": [\"2027-04-01\", \"gpt-6-luna\"], \"gpt-5.4-nano-2026-03-17\": [\"2027-04-01\", \"gpt-6-luna\"], \"gpt-5.1\": [\"2027-04-01\", \"gpt-6.2-sol\"], \"gpt-5.1-2025-11-13\": [\"2027-04-01\", \"gpt-6.2-sol\"], \"gpt-realtime-2\": [\"2027-06-01\", \"gpt-realtime-2.1\"], \"gpt-live-1\": [\"2027-06-01\", \"gpt-live-1.1\"], \"gpt-5\": [\"2026-12-11\", \"gpt-6.2-sol\"], \"gpt-5-2025-08-07\": [\"2026-12-11\", \"gpt-6.2-sol\"], \"gpt-5-mini\": [\"2026-12-11\", \"gpt-6.1-terra\"], \"gpt-5-mini-2025-08-07\": [\"2026-12-11\", \"gpt-6.1-terra\"], \"gpt-5-nano\": [\"2026-12-11\", \"gpt-6-luna\"], \"gpt-5-nano-2025-08-07\": [\"2026-12-11\", \"gpt-6-luna\"], \"gpt-5-pro\": [\"2026-12-11\", \"gpt-6.2-sol ( reasoning.mode: pro ) in the Responses API\"], \"gpt-5-pro-2025-10-06\": [\"2026-12-11\", \"gpt-6.2-sol ( reasoning.mode: pro ) in the Responses API\"], \"o3\": [\"2026-12-11\", \"gpt-6.2-sol\"], \"o3-2025-04-16\": [\"2026-12-11\", \"gpt-6.2-sol\"], \"o3-pro\": [\"2026-12-11\", \"gpt-6.2-sol ( reasoning.mode: pro ) in the Responses API\"], \"o3-pro-2025-06-10\": [\"2026-12-11\", \"gpt-6.2-sol ( reasoning.mode: pro ) in the Responses API\"], \"gpt-image-1-mini\": [\"2026-12-01\", \"gpt-image-2.6-sunburst or gpt-image-2.6-flare\"], \"gpt-image-1.5\": [\"2026-12-01\", \"gpt-image-2.6-sunburst or gpt-image-2.6-flare\"], \"gpt-image-1.5-2025-12-16\": [\"2026-12-01\", \"gpt-image-2.6-sunburst or gpt-image-2.6-flare\"], \"chatgpt-image-latest\": [\"2026-12-01\", \"gpt-image-2.6-sunburst or gpt-image-2.6-flare\"], \"gpt-3.5-turbo-0125\": [\"2026-10-23\", \"gpt-5.6-terra\"], \"gpt-3.5-turbo\": [\"2026-10-23\", \"gpt-5.6-terra\"], \"gpt-3.5-turbo-completions\": [\"2026-10-23\", \"gpt-5.6-terra\"], \"gpt-4-0613\": [\"2026-10-23\", \"gpt-5.6-sol\"], \"gpt-4\": [\"2026-10-23\", \"gpt-5.6-sol\"], \"gpt-4-0613-completions\": [\"2026-10-23\", \"gpt-5.6-sol\"], \"gpt-4-completions\": [\"2026-10-23\", \"gpt-5.6-sol\"], \"gpt-4-1106-preview\": [\"2026-10-23\", \"gpt-5.6-sol\"], \"gpt-4-turbo\": [\"2026-10-23\", \"gpt-5.6-sol\"], \"gpt-4-turbo-2024-04-09\": [\"2026-10-23\", \"gpt-5.6-sol\"], \"gpt-4-turbo-completions\": [\"2026-10-23\", \"gpt-5.6-sol\"], \"gpt-4.1-nano\": [\"2026-10-23\", \"gpt-5.6-luna\"], \"gpt-4.1-nano-2025-04-14\": [\"2026-10-23\", \"gpt-5.6-luna\"], \"gpt-4o-2024-05-13\": [\"2026-10-23\", \"gpt-5.6-sol\"], \"gpt-image-1\": [\"2026-10-23\", \"gpt-image-2.5-sunburst or gpt-image-2.5-flare\"], \"o1-2024-12-17\": [\"2026-10-23\", \"gpt-5.6-sol\"], \"o1\": [\"2026-10-23\", \"gpt-5.6-sol\"], \"o1-pro-2025-03-19\": [\"2026-10-23\", \"gpt-5.6-sol ( reasoning.mode: pro )\"], \"o1-pro\": [\"2026-10-23\", \"gpt-5.6-sol ( reasoning.mode: pro )\"], \"o3-mini-2025-01-31\": [\"2026-10-23\", \"gpt-5.6-sol\"], \"o3-mini\": [\"2026-10-23\", \"gpt-5.6-sol\"], \"o4-mini-2025-04-16\": [\"2026-10-23\", \"gpt-5.6-terra\"], \"o4-mini\": [\"2026-10-23\", \"gpt-5.6-terra\"], \"gpt-5.4-cyber\": [\"2026-10-01\", \"The most capable cyber model available to you.\"], \"gpt-3.5-turbo-instruct\": [\"2026-09-28\", \"gpt-5.6-terra\"], \"babbage-002\": [\"2026-09-28\", \"gpt-5.6-terra\"], \"davinci-002\": [\"2026-09-28\", \"gpt-5.6-terra\"], \"gpt-3.5-turbo-1106\": [\"2026-09-28\", \"gpt-5.6-terra\"], \"sora-2\": [\"2026-09-24\", \"No one-to-one replacement\"], \"sora-2-pro\": [\"2026-09-24\", \"No one-to-one replacement\"], \"sora-2-2025-10-06\": [\"2026-09-24\", \"No one-to-one replacement\"], \"sora-2-2025-12-08\": [\"2026-09-24\", \"No one-to-one replacement\"], \"sora-2-pro-2025-10-06\": [\"2026-09-24\", \"No one-to-one replacement\"], \"gpt-5.2-chat-latest\": [\"2026-08-10\", \"gpt-5.6-sol\"], \"gpt-5.3-chat-latest\": [\"2026-08-10\", \"gpt-5.6-sol\"], \"computer-use-preview-2025-03-11\": [\"2026-07-23\", \"gpt-5.6-terra\"], \"computer-use-preview\": [\"2026-07-23\", \"gpt-5.6-terra\"], \"gpt-4o-mini-search-preview-2025-03-11\": [\"2026-07-23\", \"gpt-5.6-terra\"], \"gpt-4o-search-preview-2025-03-11\": [\"2026-07-23\", \"gpt-5.6-terra\"], \"gpt-5-chat-latest\": [\"2026-07-23\", \"gpt-5.6-sol\"], \"gpt-5-codex\": [\"2026-07-23\", \"gpt-5.6-sol\"], \"gpt-5.1-chat-latest\": [\"2026-07-23\", \"gpt-5.6-sol\"], \"gpt-5.1-codex\": [\"2026-07-23\", \"gpt-5.6-sol\"], \"gpt-5.1-codex-max\": [\"2026-07-23\", \"gpt-5.6-sol\"], \"gpt-5.1-codex-mini\": [\"2026-07-23\", \"gpt-5.6-terra\"], \"gpt-audio-mini-2025-10-06\": [\"2026-07-23\", \"gpt-audio-1.5\"], \"gpt-realtime-mini-2025-10-06\": [\"2026-07-23\", \"gpt-realtime-2.1-mini\"], \"o3-deep-research-2025-06-26\": [\"2026-07-23\", \"gpt-5.6-sol\"], \"o3-deep-research\": [\"2026-07-23\", \"gpt-5.6-sol\"], \"o4-mini-deep-research-2025-06-26\": [\"2026-07-23\", \"gpt-5.6-sol\"], \"o4-mini-deep-research\": [\"2026-07-23\", \"gpt-5.6-sol\"], \"gpt-5.2-codex\": [\"2026-07-23\", \"gpt-5.6-sol\"], \"dall-e-2\": [\"2026-05-12\", \"Image generation guide\"], \"dall-e-3\": [\"2026-05-12\", \"Image generation guide\"], \"gpt-4o-realtime-preview\": [\"2026-05-07\", \"gpt-realtime-1.5\"], \"gpt-4o-realtime-preview-2025-06-03\": [\"2026-05-07\", \"gpt-realtime-1.5\"], \"gpt-4o-realtime-preview-2024-12-17\": [\"2026-05-07\", \"gpt-realtime-1.5\"], \"gpt-4o-mini-realtime-preview\": [\"2026-05-07\", \"gpt-realtime-mini\"], \"gpt-4o-audio-preview\": [\"2026-05-07\", \"gpt-audio-1.5\"], \"gpt-4o-mini-audio-preview\": [\"2026-05-07\", \"gpt-audio-mini\"], \"gpt-4-0314\": [\"2026-03-26\", \"gpt-5 , or gpt-4.1 for latency-sensitive tasks that don\\u2019t require reasoning\"], \"chatgpt-4o-latest\": [\"2026-02-17\", \"gpt-5.1-chat-latest\"], \"codex-mini-latest\": [\"2026-02-12\", \"gpt-5-codex-mini\"]};\nconst workflows=inventory.workflows || [];\nconst has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);\nconst ids=new Map();\nworkflows.forEach((wf,i)=>{if(wf.id!==''&&wf.id!=null)ids.set(String(wf.id),i);});\nconst callers=workflows.map(()=>[]);\nworkflows.forEach((wf,i)=>{\n for(const n of wf.nodes||[]){\n  if(!n||n.disabled)continue;\n  if(!['n8n-nodes-base.executeWorkflow','@n8n/n8n-nodes-langchain.toolWorkflow'].includes(n.type))continue;\n  const p=n.parameters||{};\n  if(p.source&&p.source!=='database')continue;\n  const raw=p.workflowId;\n  const target=raw&&typeof raw==='object'?raw.value:raw;\n  if(target!=null&&ids.has(String(target)))callers[ids.get(String(target))].push(i);\n }\n});\nfunction upstream(i){\n const seen=new Set([i]),q=[i],result=[];\n while(q.length){\n  for(const c of callers[q.shift()]||[]) if(!seen.has(c)){seen.add(c);q.push(c);result.push(c);}\n }\n return result;\n}\nconst downstreamCache=new Map();\nfunction downstream(wi,start){\n const cacheKey=JSON.stringify([wi,start]);\n if(downstreamCache.has(cacheKey))return downstreamCache.get(cacheKey);\n const wf=workflows[wi];\n const names=new Map((wf.nodes||[]).filter(Boolean).map(n=>[n.name,n]));\n const seen=new Set([start]),q=[start],result=[];\n while(q.length){\n  const current=q.shift();\n  const groups=(wf.connections&&Object.prototype.hasOwnProperty.call(wf.connections,current))?wf.connections[current]:{};\n  for(const outputs of Object.values(groups||{})){\n   if(!Array.isArray(outputs))continue;\n   for(const output of outputs){\n    if(!Array.isArray(output))continue;\n    for(const e of output){\n     if(!e||typeof e.node!=='string'||seen.has(e.node))continue;\n     seen.add(e.node);result.push(e.node);q.push(e.node);\n    }\n   }\n  }\n }\n downstreamCache.set(cacheKey,result);\n return result;\n}\nfunction replacementNotes(f){\n const notes=[];\n const tts=['tts-1','tts-1-hd','gpt-4o-mini-tts','gpt-4o-mini-tts-2025-03-20','gpt-4o-mini-tts-2025-12-15'];\n if(tts.includes(f.model))notes.push('The suggested replacement cannot run on /v1/audio/speech. Use the Realtime API and check voice, audio format, and data retention.');\n if(f.model==='/v1/audio/translations')notes.push('Change the integration to the Realtime translations endpoint; this is not a model-only change.');\n let current=String(f.recommended_replacement||'');\n const chain=[];\n const seen=new Set();\n while(has(RETIRING,current)&&!seen.has(current)){\n  seen.add(current);\n  const [date,next]=RETIRING[current];\n  chain.push(current+' shuts down '+date);\n  notes.push('Suggested replacement '+current+' also shuts down on '+date+'. Next listed option: '+next+'.');\n  current=String(next||'');\n }\n return notes.join(' ');\n}\nconst findings=(scan.findings||[]).map(f=>{\n const wi=f.audit_index;\n const down=downstream(wi,f.node);\n const up=upstream(wi).map(i=>({id:String(workflows[i].id),name:workflows[i].name,active:workflows[i].active}));\n const notes=replacementNotes(f);\n let priority=f.priority;\n // Prioritize urgent work that affects active callers by ranking within the same urgency level.\n return {...f,priority,downstream_nodes:down,calling_workflows:up,impact_score:f.disabled_node?0:down.length+up.reduce((s,c)=>s+(c.active?3:1),0),migration_notes:notes};\n});\nfindings.sort((a,b)=>a.priority.localeCompare(b.priority)||(a.shutdown||'9999').localeCompare(b.shutdown||'9999')||b.impact_score-a.impact_score||String(a.workflow).localeCompare(String(b.workflow)));\nreturn [{json:{...scan,findings}}];\n"
+      },
+      "id": "1b16c695-e887-4656-aa74-d732ee267f48",
+      "name": "Trace Migration Impact",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Only successful scheduled live audits update the saved history.\nconst scan=$input.first().json;\nconst cfg=$('Check Audit Settings').first().json;\nconst scheduled=$('Daily Migration Audit').isExecuted;\nconst key=f=>JSON.stringify([String(f.workflow_id||f.workflow),f.node,f.location,f.model]);\nconst compact=f=>({workflow:f.workflow,workflow_id:String(f.workflow_id),node:f.node,location:f.location,model:f.model,priority:f.priority,shutdown:f.shutdown});\nif(scan.errors&&scan.errors.length) return [{json:{...scan,changes:{status:'not saved',reason:'Incomplete scan; previous history was preserved.'}}}];\nlet previous=null, state=null;\nlet status='not tracked';\nconst scope=JSON.stringify([cfg.include_inactive,cfg.include_disabled_nodes]);\nif(scan.mode==='demo'){\n // Synthetic previous audit for reviewers. Demo mode never reads or writes saved history.\n previous={scanned_at:'synthetic previous audit',findings:scan.findings.filter(f=>f.workflow_id!=='demo-1'||f.model!=='gpt-4o').map(compact)};\n previous.findings.push({workflow:'Demo - Already migrated workflow',workflow_id:'demo-4',node:'Use current model',location:'parameters.model',model:'gpt-4.1',priority:'1 - Urgent',shutdown:'2027-01-14'});\n status='demo comparison';\n}else if(cfg.track_daily_changes&&scheduled){\n state=$getWorkflowStaticData('global');\n if(state.migrationAudit&&state.migrationAudit.scope===scope&&Array.isArray(state.migrationAudit.findings)){\n  previous=state.migrationAudit;status='compared';\n }else{\n  status=state.migrationAudit?'new baseline after settings change':'first baseline';\n }\n}else if(cfg.track_daily_changes){\n status='manual run; daily history unchanged';\n}\nconst old=new Map((previous?previous.findings:[]).map(f=>[key(f),f]));\nconst current=new Map(scan.findings.map(f=>[key(f),compact(f)]));\nconst added=[],escalated=[],updated=[],unchanged=[],removed=[];\nconst findings=scan.findings.map(f=>{\n const k=key(f),p=old.get(k);\n let change='not compared';\n if(previous){\n  if(!p){change='new';added.push(compact(f));}\n  else if(String(f.priority)<String(p.priority)){change='more urgent';escalated.push({...compact(f),previous_priority:p.priority});}\n  else if(f.priority!==p.priority||f.shutdown!==p.shutdown){change='changed';updated.push(compact(f));}\n  else{change='unchanged';unchanged.push(compact(f));}\n }else if(status.startsWith('first baseline')||status.startsWith('new baseline')) change='baseline';\n return {...f,change};\n});\nif(previous)for(const [k,p] of old)if(!current.has(k))removed.push(p);\nif(state)state.migrationAudit={scope,scanned_at:scan.scanned_at,findings:[...current.values()]};\nreturn [{json:{...scan,findings,changes:{status,previous_scan:previous?previous.scanned_at:null,new:added,more_urgent:escalated,changed:updated,no_longer_detected:removed,counts:{new:added.length,more_urgent:escalated.length,changed:updated.length,unchanged:unchanged.length,no_longer_detected:removed.length}}}}];\n"
+      },
+      "id": "032fba87-938d-4cc6-8045-df0c0305ad84",
+      "name": "Compare Previous Daily Audit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2320,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "dc0e2fb1-b4f1-4551-a540-f1fc4ef1881b",
+      "name": "Fix Urgent Findings",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3360,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "c93fbcd8-9e3c-4cae-a6fb-514e3b046968",
+      "name": "Plan Upcoming Migrations",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3360,
+        180
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "11eed4fb-e9cf-45b9-88c5-00b8240f4f37",
+      "name": "Review Dynamic Models",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3360,
+        360
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "735cc3b3-d75c-45a9-bfd0-fe4b97dbf411",
+      "name": "Review Inactive Findings",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3360,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "b8b78edb-11d7-4150-8204-ddd49c98ba2a",
+                    "leftValue": "={{ String($json.priority).startsWith('0 -') }}",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  },
+                  {
+                    "id": "4f67222c-c9e2-4d5f-9df8-d04ad8f29c2b",
+                    "leftValue": "={{ String($json.priority).startsWith('1 -') }}",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "Urgent"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "b8550a33-eccd-41a9-90c2-ce96404999d9",
+                    "leftValue": "={{ String($json.priority).startsWith('2 -') }}",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "Upcoming"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "103565e3-1928-4024-8efd-5983659c2c8c",
+                    "leftValue": "={{ String($json.priority).startsWith('3 -') }}",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "Dynamic review"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "f59b7a74-779f-4e91-ac17-326c9fed3cfe",
+                    "leftValue": "={{ String($json.priority).startsWith('4 -') }}",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "or"
+              },
+              "renameOutput": true,
+              "outputKey": "Inactive"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "No longer detected"
+        }
+      },
+      "id": "a134bdfd-0469-41a4-a2af-80f6e60cd0de",
+      "name": "Route Findings by Priority",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3080,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## OpenAI migration audit with dependency tracing\nFor automation builders and agencies maintaining AI workflows. Find retiring OpenAI models, see which connected nodes and calling workflows may be affected, and check whether each suggested replacement needs additional changes.\n\n### Try the demo\n1. Click **Execute workflow**. Demo mode needs no credentials.\n2. Download the file from **Create Migration CSV**.\n3. Open **Build Workflow Migration Plan** to see affected workflows and changes.\n\n### Use your own workflows\n1. Create an **n8n API** credential with your instance URL ending in `/api/v1` and permission to read workflows.\n2. Attach it to **Read Workflows from n8n**.\n3. Set **mode** to `live` in **Config (Edit Fields)** and run once.\n4. Activate the workflow for daily audits at 9 AM.\n\n### Results and limits\nConnected nodes and workflows are candidates for testing, not proof that every one will fail. Dynamic sub-workflow calls are listed under `unresolved_calls` in the summary.\nThe audit does not change, activate, or deactivate any scanned workflow and sends no messages.\nModel data checked December 30, 2026 against [OpenAI deprecations](https://developers.openai.com/api/docs/deprecations). Test migrations on a copy.\n\nMore free automation templates: https://whop.com/republic-ops/",
+        "width": 680,
+        "height": 1160,
+        "color": 1
+      },
+      "id": "91156d86-f700-4e05-b6a6-6dea13c3c77c",
+      "name": "Overview - OpenAI Model Migration Audit",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -760,
+        -480
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Choose the data to scan\nDemo and live modes share the same analysis.",
+        "width": 1220,
+        "height": 560,
+        "color": 7
+      },
+      "id": "db4335d6-ab0b-42a9-8005-6774b056c760",
+      "name": "Section - Choose Data Source",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Analyze impact\nFind retiring models and follow connections across agents and sub-workflows.",
+        "width": 760,
+        "height": 560,
+        "color": 5
+      },
+      "id": "dc626bbe-909c-4b47-9b0e-733c6ade7527",
+      "name": "Section - Find Retiring Models",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1220,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Compare audits\nTrack changes between successful scheduled live audits. Failed reads stop here.",
+        "width": 940,
+        "height": 940,
+        "color": 4
+      },
+      "id": "31ce1c9d-5331-4c17-b522-095e4f4f04bc",
+      "name": "Section - Compare Audits",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2020,
+        -360
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 4. Export and prioritize\nDownload the complete CSV or open a priority group.",
+        "width": 580,
+        "height": 1040,
+        "color": 6
+      },
+      "id": "846d02ab-4b24-4db5-8a0e-e933cc9e4bb4",
+      "name": "Section - Generate Report",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3000,
+        -360
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Customize the audit\nEdit **Config (Edit Fields)**:\n- `urgent_within_days`: warning window, default 14 days.\n- `include_inactive`: inactive workflows. Inactive sub-workflows called by active workflows are always included.\n- `include_disabled_nodes`: whether to scan disabled nodes.\n- `track_daily_changes`: save daily history in this workflow's stored data.\n\nManual live runs and demo runs do not overwrite daily history. Changing inclusion settings starts a new baseline.",
+        "width": 1220,
+        "height": 360,
+        "color": 3
+      },
+      "id": "e0794eeb-01e6-45e0-b6de-8715734b6222",
+      "name": "Customize Audit Settings",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        340
+      ]
+    }
+  ],
+  "connections": {
+    "Run Migration Audit": {
+      "main": [
+        [
+          {
+            "node": "Config (Edit Fields)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Migration Audit": {
+      "main": [
+        [
+          {
+            "node": "Config (Edit Fields)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config (Edit Fields)": {
+      "main": [
+        [
+          {
+            "node": "Check Audit Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Audit Settings": {
+      "main": [
+        [
+          {
+            "node": "Use Demo Data?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Demo Data?": {
+      "main": [
+        [
+          {
+            "node": "Load Demo Workflows",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Workflows from n8n",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Demo Workflows": {
+      "main": [
+        [
+          {
+            "node": "Prepare Workflow Inventory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Workflows from n8n": {
+      "main": [
+        [
+          {
+            "node": "Prepare Workflow Inventory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Workflow Inventory": {
+      "main": [
+        [
+          {
+            "node": "Find Retiring OpenAI Models",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Retiring OpenAI Models": {
+      "main": [
+        [
+          {
+            "node": "Trace Migration Impact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trace Migration Impact": {
+      "main": [
+        [
+          {
+            "node": "Did Reading Fail?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Did Reading Fail?": {
+      "main": [
+        [
+          {
+            "node": "Report Scan Failure",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Compare Previous Daily Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare Previous Daily Audit": {
+      "main": [
+        [
+          {
+            "node": "Build Workflow Migration Plan",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Any Migration or Review Needed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Migration or Review Needed?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Migration Rows",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Report No Migration Needed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Migration Rows": {
+      "main": [
+        [
+          {
+            "node": "Create Migration CSV",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Route Findings by Priority",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Findings by Priority": {
+      "main": [
+        [
+          {
+            "node": "Fix Urgent Findings",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Plan Upcoming Migrations",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Review Dynamic Models",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Review Inactive Findings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
